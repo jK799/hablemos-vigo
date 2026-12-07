@@ -904,7 +904,7 @@ V.dzis = () => {
           <div class="t"><button type="button" data-topic="${x.id}">${esc(x.name)}</button>
             <div class="mini"><i class="v" title="Słówka"><b style="width:${s.vp*100}%"></b></i><small>${s.vm}/${s.ws} słów</small>
               <i class="e" title="Zadania"><b style="width:${s.ep*100}%"></b></i><small>${s.ed}/${s.en} zadań</small></div></div>
-          ${cur ? '<span class="tag cur">bieżący</span>' : s.done ? '<span class="tag ok">ukończony</span>' : ''}
+          ${cur ? '<span class="tag cur">bieżący</span>' : s.done ? '<span class="tag ok">ukończony</span>' : x.new && !s.vs ? '<span class="tag new">nowe</span>' : ''}
         </li>`; }).join('')}</ol>
     </section>
     <p class="lede syncNote" style="margin:0;font-size:.85rem"></p>`;
