@@ -1,0 +1,26 @@
+# Keeps the free Supabase project awake: it is paused after a week without traffic.
+name: Podtrzymanie bazy
+
+on:
+  schedule:
+    - cron: "17 6 */3 * *"   # co 3 dni, rano
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Zapytanie do bazy
+        env:
+          SB_URL: https://zkokxstnuvhrxphsiuja.supabase.co
+          # public anon key (the same one the website uses); it can only call this one public function
+          SB_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inprb2t4c3RudXZocnhwaHNpdWphIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NTcyNTMsImV4cCI6MjExMTAzMzI1M30.Wf5so1cM-g4QaFoMMNZCyD3qolDcwo0tesyw2Q3IdOE
+        run: |
+          code=$(curl -s -o /tmp/out -w '%{http_code}' -X POST "$SB_URL/rest/v1/rpc/check_code" \
+            -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" \
+            -d '{"code":"ping"}')
+          echo "HTTP $code: $(cat /tmp/out)"
+          test "$code" = "200"
