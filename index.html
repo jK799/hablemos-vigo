@@ -1462,54 +1462,42 @@ function errText(e){
 }
 function hideChrome(hide){ document.querySelector('nav').hidden = hide; document.querySelector('.stats').hidden = hide; document.querySelector('.goal').hidden = hide; }
 
-// Login is the username alone: the password is derived from username + group code, and the code is remembered on the device.
-async function derivePw(uname, code){
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(uname + '|' + code.trim().toUpperCase() + '|hablemos-v1'));
-  return 'h1-' + [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 40);
+// Login is the nick alone: the password is derived from the nick, so nothing else has to be remembered.
+async function derivePw(uname){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(uname + '|hablemos-vigo-nick-v1'));
+  return 'h2-' + [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }
-function savedCode(){ try { return localStorage.getItem('hablemos-code') || ''; } catch(e) { return ''; } }
-function rememberCode(c){ try { if (c) localStorage.setItem('hablemos-code', c.trim().toUpperCase()); else localStorage.removeItem('hablemos-code'); } catch(e) {} }
-function showAuth(msg = '', askCode = false){
+function showAuth(msg = ''){
   hideChrome(true);
-  const sc = savedCode(), needCode = askCode || !sc;
   app.innerHTML = `<section class="auth">
-    <div><h2>Witaj w Hablemos</h2><p class="lede">Nauka hiszpańskiego dla grupy Vigo. Wpisz swoją nazwę użytkownika. Jeśli jesteś tu pierwszy raz, założymy Ci konto.</p></div>
+    <div><h2>Witaj w Hablemos</h2><p class="lede">Nauka hiszpańskiego dla grupy Vigo. Wpisz swój nick. Jeśli jesteś tu pierwszy raz, założymy Ci konto. Nick widać w rankingu grupy.</p></div>
     <form class="panel" id="authF" novalidate>
-      <label>Nazwa użytkownika<input class="field" id="aUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="np. kuba.n" required>
+      <label>Nick<input class="field" id="aUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="np. kuba.n" required>
         <span style="font-weight:400;font-size:.82rem">3–20 znaków: małe litery, cyfry, kropka, myślnik albo podkreślnik.</span></label>
-      <label id="codeWrap" ${needCode ? '' : 'hidden'}>Kod grupy (od prowadzącego, wpisujesz raz na urządzeniu)<input class="field" id="aCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="VIGO-…"></label>
       <p class="err" id="aErr" role="alert"></p>
       <button class="btn primary big" id="aGo">Wejdź</button>
-      ${needCode ? '' : '<button class="btn ghost" id="chgCode" type="button">Inny kod grupy</button>'}
     </form>
     <section class="panel stack" id="newAcc" hidden>
       <h3 id="newAccT"></h3>
-      <p class="lede" style="margin:0">Jeśli masz już konto, sprawdź, czy dobrze wpisujesz nazwę.</p>
-      <div class="row"><button class="btn primary" id="newYes" type="button">Załóż konto</button><button class="btn ghost" id="newNo" type="button">Popraw nazwę</button></div>
+      <p class="lede" style="margin:0">Jeśli masz już konto, sprawdź, czy dobrze wpisujesz nick.</p>
+      <div class="row"><button class="btn primary" id="newYes" type="button">Załóż konto</button><button class="btn ghost" id="newNo" type="button">Popraw nick</button></div>
     </section></section>`;
   $('#aErr').textContent = msg;
-  $('#aCode').value = sc;
-  const cc = $('#chgCode'); if (cc) cc.onclick = () => showAuth('', true);
   $('#aUser').focus();
   const go = $('#aGo'), err = $('#aErr');
   const busy = on => { go.disabled = on; go.textContent = on ? 'Chwileczkę…' : 'Wejdź'; };
-  const done = async code => { rememberCode(code); await afterLogin((await sb.auth.getUser()).data.user); };
+  const done = async () => afterLogin((await sb.auth.getUser()).data.user);
   $('#authF').onsubmit = async ev => {
     ev.preventDefault();
-    const uname = $('#aUser').value.trim().toLowerCase(), code = $('#aCode').value.trim().toUpperCase();
+    const uname = $('#aUser').value.trim().toLowerCase();
     err.textContent = ''; $('#newAcc').hidden = true;
-    if (!/^[a-z0-9._-]{3,20}$/.test(uname)) { err.textContent = 'Nazwa użytkownika: 3–20 znaków, tylko małe litery (bez polskich znaków), cyfry, kropka, myślnik lub podkreślnik.'; return; }
-    if (!code) { $('#codeWrap').hidden = false; $('#aCode').focus(); err.textContent = 'Wpisz kod grupy.'; return; }
+    if (!/^[a-z0-9._-]{3,20}$/.test(uname)) { err.textContent = 'Nick: 3–20 znaków, tylko małe litery (bez polskich znaków), cyfry, kropka, myślnik lub podkreślnik.'; return; }
     busy(true);
     try {
-      const email = uname + USER_DOMAIN, password = await derivePw(uname, code);
+      const email = uname + USER_DOMAIN, password = await derivePw(uname);
       const r = await sb.auth.signInWithPassword({email, password});
-      if (!r.error) return await done(code);
+      if (!r.error) return await done();
       if (!/Invalid login credentials/i.test(r.error.message)) throw r.error;
-      const { data: ok, error: ce } = await sb.rpc('check_code', {code});
-      if (ce) throw ce;
-      if (!ok) { rememberCode(''); $('#codeWrap').hidden = false; $('#aCode').value = ''; $('#aCode').focus(); err.textContent = 'Ten kod grupy jest niepoprawny.'; busy(false); return; }
-      // the code is right but there is no such account yet: ask before creating one (a typo would otherwise make a second account)
       busy(false);
       $('#newAccT').textContent = `Nie ma jeszcze konta „${uname}”. Założyć je?`;
       $('#newAcc').hidden = false; $('#newYes').focus();
@@ -1518,19 +1506,10 @@ function showAuth(msg = '', askCode = false){
         $('#newYes').disabled = true; $('#newYes').textContent = 'Zakładam…';
         try {
           const su = await sb.auth.signUp({email, password});
-          if (su.error) {
-            if (/already registered|already been registered|already exists/i.test(su.error.message)) throw {message: 'Nie da się wejść na to konto tym kodem. Napisz do osoby, która dała Ci link.'};
-            throw su.error;
-          }
+          if (su.error) throw su.error;
           if (!su.data.session) { const r2 = await sb.auth.signInWithPassword({email, password}); if (r2.error) throw r2.error; }
-          const { data: joined, error: je } = await sb.rpc('join_group', {code});
-          if (je) throw je;
-          if (!joined) throw {message: 'Ten kod grupy jest niepoprawny.'};
-          await done(code);
-        } catch(e) {
-          $('#newAcc').hidden = true;
-          err.textContent = e && e.message && !e.code && !e.status ? e.message : errText(e);
-        }
+          await done();
+        } catch(e) { $('#newAcc').hidden = true; err.textContent = errText(e); }
       };
     } catch(e) { err.textContent = errText(e); busy(false); }
   };
@@ -1560,10 +1539,12 @@ async function afterLogin(user){
   if (!member) return showCode();
   // this person's own local copy (a shared computer keeps people apart)
   LS_KEY = 'hablemos:' + user.id;
+  const myNick = userName(user);
   for (const k of Object.keys(S)) delete S[k];
   Object.assign(S, JSON.parse(S_DEFAULTS));
   try { Object.assign(S, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch(e) {}
   fixState(); rollDay();
+  S.nick = myNick;
   const [{ data: courseRow, error: ce }, { data: prog }] = await Promise.all([
     sb.from('course').select('data').eq('id', 1).maybeSingle(),
     sb.from('progress').select('state').eq('user_id', user.id).maybeSingle(),
@@ -1572,6 +1553,7 @@ async function afterLogin(user){
   courseLoaded = true;
   buildData(courseRow.data);
   if (prog && prog.state) { Object.assign(S, mergeState(prog.state)); fixState(); rollDay(); }
+  S.nick = myNick;
   for (const es in S.boxes) if (!S.due[es]) S.due[es] = today();
   cloud = {
     async set({state}){
@@ -1593,20 +1575,14 @@ async function afterLogin(user){
 
 V.grupa = () => {
   app.innerHTML = `
-    <div><h2>Grupa Vigo</h2><p class="lede">Ranking tego tygodnia (XP od poniedziałku). Widać w nim tylko pseudonim, XP, serię dni i liczbę opanowanych słówek. Reszta postępu jest prywatna.</p></div>
+    <div><h2>Grupa Vigo</h2><p class="lede">Ranking tego tygodnia (XP od poniedziałku). Widać w nim nick, XP, serię dni i liczbę opanowanych słówek. Reszta postępu jest prywatna.</p></div>
     <section class="panel stack">
-      <h3>Twój pseudonim</h3>
-      <form id="nickF" class="answerline" autocomplete="off">
-        <input class="field" id="nickIn" maxlength="24" placeholder="np. Kuba (inny niż nazwa użytkownika)" aria-label="Pseudonim" style="flex:1 1 200px;font-size:1rem">
-        <button class="btn primary">Zapisz</button></form>
-      <label class="row" style="gap:8px;color:var(--muted)"><input type="checkbox" id="rankVis"> Pokazuj mnie w rankingu grupy</label>
-      <p class="err" id="nickErr" role="alert"></p>
+      <label class="row" style="gap:8px;color:var(--muted)"><input type="checkbox" id="rankVis"> Pokazuj mój nick w rankingu grupy</label>
     </section>
     <section class="panel stack"><div class="row spread"><h3>Ranking tygodnia</h3><span class="label">${isoWeek()}</span></div><div id="rankList"><p class="lede">Wczytuję…</p></div></section>
     <div class="row spread"><span class="lede" id="whoami" style="font-size:.9rem"></span><button class="btn ghost" id="logout" type="button">Wyloguj</button></div>`;
-  $('#nickIn').value = S.nick || '';
   $('#rankVis').checked = S.rankVisible !== false;
-  $('#whoami').textContent = me ? 'Zalogowano jako ' + userName(me) : '';
+  $('#whoami').textContent = me ? 'Twój nick: ' + userName(me) : '';
   $('#logout').onclick = logout;
   const loadRank = async () => {
     const { data, error } = await sb.from('ranking').select('user_id,nick,week_xp,streak,mastered').eq('week', isoWeek()).order('week_xp', {ascending:false}).limit(100);
@@ -1624,15 +1600,7 @@ V.grupa = () => {
     });
     box_.textContent = ''; box_.appendChild(ol);
   };
-  $('#nickF').onsubmit = async ev => {
-    ev.preventDefault();
-    const n = $('#nickIn').value.trim();
-    if (n.length < 2) { $('#nickErr').textContent = 'Pseudonim musi mieć co najmniej 2 znaki.'; return; }
-    S.nick = n; S.rankVisible = $('#rankVis').checked; save();
-    $('#nickErr').textContent = '';
-    await pushCloud(); loadRank();
-  };
-  $('#rankVis').onchange = async () => { S.rankVisible = $('#rankVis').checked; save(); if (S.nick) { await pushCloud(); loadRank(); } };
+  $('#rankVis').onchange = async () => { S.rankVisible = $('#rankVis').checked; save(); await pushCloud(); loadRank(); };
   loadRank();
 };
 
